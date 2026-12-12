@@ -70,6 +70,9 @@ public class Config extends SQLiteOpenHelper {
     /* New in v1.2.8. Default = off. */
     public static final int DEFAULT_TREBLE_HIGH      = 0;    /* extra dB cut above 2 kHz at maximum volume (0-8) */
 
+    /* New in v1.2.9. Default = the filter used so far. Not part of any preset. */
+    public static final int DEFAULT_DP_MODE          = 0;    /* 0 = frequency resolution, 1 = time resolution */
+
     private boolean mFresh = false; /* true when the database was created by this run */
 
     private final Map<String, Integer> mCache = new ConcurrentHashMap<>();
@@ -112,6 +115,7 @@ public class Config extends SQLiteOpenHelper {
         insert(db, "tone_treble",      DEFAULT_TONE_TREBLE);
         insert(db, "mud_cut",          DEFAULT_MUD_CUT);
         insert(db, "treble_high",      DEFAULT_TREBLE_HIGH);
+        insert(db, "dp_mode",          DEFAULT_DP_MODE);
     }
 
     @Override

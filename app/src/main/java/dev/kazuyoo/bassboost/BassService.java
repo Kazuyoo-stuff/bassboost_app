@@ -34,6 +34,7 @@ import java.util.List;
  *  - tone_bass / tone_treble: simple tone knobs (-6..+6 dB) that follow the volume. A bass
  *                   offset shrinks towards maximum volume, a treble boost fades out there.
  *  - treble_high:   extra treble cut that grows with the volume (none up to the knee).
+ *  - dp_mode:       1 = time-resolution filter: tighter, less "room" smear and delay.
  *  - speaker_only:  the effects are bypassed while headphones, Bluetooth or USB audio are
  *                   connected, and come back when the built-in speaker is used again.
  *  - bass_low:      equal-loudness compensation. The ear loses bass at low volume, so with
@@ -70,6 +71,7 @@ public class BassService extends Service {
     public static final String ACTION_SET_TONE_BASS        = "dev.kazuyoo.bassboost.SET_TONE_BASS";
     public static final String ACTION_SET_MUD_CUT          = "dev.kazuyoo.bassboost.SET_MUD_CUT";
     public static final String ACTION_SET_TREBLE_HIGH     = "dev.kazuyoo.bassboost.SET_TREBLE_HIGH";
+    public static final String ACTION_SET_DP_MODE          = "dev.kazuyoo.bassboost.SET_DP_MODE";
     public static final String ACTION_SET_TONE_TREBLE      = "dev.kazuyoo.bassboost.SET_TONE_TREBLE";
     public static final String EXTRA_VALUE                 = "value";
 
@@ -128,6 +130,7 @@ public class BassService extends Service {
     private DynamicsProcessing mDp;
     private int                mDpBands = 0;
     private boolean            mDpMbc   = false;   /* DP was built with the bass guard */
+    private int                mDpMode  = 0;       /* filter variant the DP was built with */
     private Config             mConfig;
     private AudioManager       mAudio;
 
@@ -297,6 +300,11 @@ public class BassService extends Service {
                 mConfig.set("limiter_release", clamp(value, 40, 400));
                 syncDp();
                 break;
+            case ACTION_SET_DP_MODE:
+                mConfig.set("dp_mode", clamp(value, 0, 1));
+                releaseDp();                /* the filter type is fixed at creation */
+                syncDp();
+                break;
             case ACTION_SET_TREBLE_HIGH:
                 mConfig.set("treble_high", clamp(value, 0, 8));
                 syncDp();
@@ -413,12 +421,14 @@ public class BassService extends Service {
                        || clamp(mConfig.get("treble_high",  Config.DEFAULT_TREBLE_HIGH),  0, 8) > 0;
         int want = shaping ? 6 : 4;
         boolean wantMbc = clamp(mConfig.get("dts_low", Config.DEFAULT_DTS_LOW), 0, 10) > 0;
+        int wantMode = clamp(mConfig.get("dp_mode", Config.DEFAULT_DP_MODE), 0, 1);
         for (int attempt = 0; attempt < 2; attempt++) {
             try {
                 /* band count and the bass guard are fixed at creation */
-                if (mDp != null && (mDpBands != want || mDpMbc != wantMbc)) releaseDp();
+                if (mDp != null && (mDpBands != want || mDpMbc != wantMbc || mDpMode != wantMode)) releaseDp();
                 if (mDp == null) {
-                    mDp = createDp(want, wantMbc);
+                    mDp = createDp(want, wantMbc, wantMode);
+                    mDpMode = wantMode;
                     mDpBands = want;
                     watch(mDp);
                 }
@@ -434,10 +444,10 @@ public class BassService extends Service {
     }
 
     /** Builds the effect with the bass guard if requested; falls back to none if unsupported. */
-    private DynamicsProcessing createDp(int bands, boolean withMbc) {
+    private DynamicsProcessing createDp(int bands, boolean withMbc, int mode) {
         if (withMbc) {
             try {
-                DynamicsProcessing dp = buildDp(bands, true);
+                DynamicsProcessing dp = buildDp(bands, true, mode);
                 mDpMbc = true;
                 return dp;
             } catch (Exception e) {
@@ -445,7 +455,7 @@ public class BassService extends Service {
             }
         }
         mDpMbc = false;
-        return buildDp(bands, false);
+        return buildDp(bands, false, mode);
     }
 
     /**
@@ -469,9 +479,13 @@ public class BassService extends Service {
     }
 
     /** Dynamics Processing: flat pre-EQ with the given band count, optional bass guard, limiter. */
-    private DynamicsProcessing buildDp(int bands, boolean withMbc) {
+    private DynamicsProcessing buildDp(int bands, boolean withMbc, int mode) {
+        /* Frequency resolution separates the bands more precisely but smears sounds in time
+         * (a "room" or "delay" feel, ringing on bass hits). Time resolution is tighter and
+         * has less latency, at the cost of softer band edges. */
         DynamicsProcessing.Config.Builder b = new DynamicsProcessing.Config.Builder(
-            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+            mode == 1 ? DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION
+                      : DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
             2,                          /* channels (stereo) */
             true, bands,                /* pre-EQ */
             withMbc, withMbc ? 2 : 0,   /* multiband compressor = bass guard */
@@ -737,6 +751,7 @@ public class BassService extends Service {
         }
         mDpBands = 0;
         mDpMbc = false;
+        mDpMode = 0;
         mAppliedR = Float.NaN;
     }
 
