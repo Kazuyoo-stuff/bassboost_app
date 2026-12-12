@@ -33,6 +33,7 @@ import java.util.List;
  *                   which also makes the bass feel stronger by comparison.
  *  - tone_bass / tone_treble: simple tone knobs (-6..+6 dB) that follow the volume. A bass
  *                   offset shrinks towards maximum volume, a treble boost fades out there.
+ *  - treble_high:   extra treble cut that grows with the volume (none up to the knee).
  *  - speaker_only:  the effects are bypassed while headphones, Bluetooth or USB audio are
  *                   connected, and come back when the built-in speaker is used again.
  *  - bass_low:      equal-loudness compensation. The ear loses bass at low volume, so with
@@ -68,6 +69,7 @@ public class BassService extends Service {
     public static final String ACTION_SET_DTS_MID          = "dev.kazuyoo.bassboost.SET_DTS_MID";
     public static final String ACTION_SET_TONE_BASS        = "dev.kazuyoo.bassboost.SET_TONE_BASS";
     public static final String ACTION_SET_MUD_CUT          = "dev.kazuyoo.bassboost.SET_MUD_CUT";
+    public static final String ACTION_SET_TREBLE_HIGH     = "dev.kazuyoo.bassboost.SET_TREBLE_HIGH";
     public static final String ACTION_SET_TONE_TREBLE      = "dev.kazuyoo.bassboost.SET_TONE_TREBLE";
     public static final String EXTRA_VALUE                 = "value";
 
@@ -103,15 +105,15 @@ public class BassService extends Service {
         "dp_gain", "bass_depth", "bass_body", "limiter_release",
         "adaptive", "knee", "dp_gain_max", "bass_low",
         "loudness_low", "vocal_smooth", "treble_cut", "speaker_only",
-        "dts_low", "dts_mid", "tone_bass", "tone_treble", "mud_cut"
+        "dts_low", "dts_mid", "tone_bass", "tone_treble", "mud_cut", "treble_high"
     };
 
     private static final int[][] PRESETS = {
-        /* 0 off      */ { 0, 0, 150, 0,   8,  0, 60, 200,  0, 60, 3, 0,   0, 0, 0, 1,  0, 0,  0, 0,  0 },
-        /* 1 soft     */ { 0, 1, 150, 1,   8,  0, 50, 200,  1, 40, 3, 3, 200, 1, 2, 1,  0, 0,  0, 0,  0 },
-        /* 2 balanced */ { 0, 1, 150, 1,  11,  0, 60, 200,  1, 40, 3, 4, 250, 2, 3, 1,  0, 0,  0, 0,  0 },
-        /* 3 heavy    */ { 0, 1, 150, 1,  13, 10, 65, 200,  1, 45, 4, 5, 250, 2, 3, 1,  0, 0,  0, 0,  0 },
-        /* 4 dts      */ { 0, 1, 150, 1,  11,  0, 50, 200,  1, 40, 3, 4, 250, 0, 1, 1,  5, 5,  0, 0,  3 },
+        /* 0 off      */ { 0, 0, 150, 0,   8,  0, 60, 200,  0, 60, 3, 0,   0, 0, 0, 1,  0, 0,  0, 0,  0, 0 },
+        /* 1 soft     */ { 0, 1, 150, 1,   8,  0, 50, 200,  1, 40, 3, 3, 200, 1, 2, 1,  0, 0,  0, 0,  0, 0 },
+        /* 2 balanced */ { 0, 1, 150, 1,  11,  0, 60, 200,  1, 40, 3, 4, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0 },
+        /* 3 heavy    */ { 0, 1, 150, 1,  13, 10, 65, 200,  1, 45, 4, 5, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0 },
+        /* 4 dts      */ { 0, 1, 150, 1,  11,  0, 50, 200,  1, 40, 3, 4, 250, 0, 1, 1,  5, 5,  0, 0,  3, 3 },
     };
     private static final long  POLL_MS = 500;
 
@@ -295,6 +297,10 @@ public class BassService extends Service {
                 mConfig.set("limiter_release", clamp(value, 40, 400));
                 syncDp();
                 break;
+            case ACTION_SET_TREBLE_HIGH:
+                mConfig.set("treble_high", clamp(value, 0, 8));
+                syncDp();
+                break;
             case ACTION_SET_MUD_CUT:
                 mConfig.set("mud_cut", clamp(value, 0, 8));
                 syncDp();
@@ -403,7 +409,8 @@ public class BassService extends Service {
         boolean shaping = clamp(mConfig.get("vocal_smooth", Config.DEFAULT_VOCAL_SMOOTH), 0, 6) > 0
                        || clamp(mConfig.get("treble_cut",   Config.DEFAULT_TREBLE_CUT),   0, 8) > 0
                        || clamp(mConfig.get("dts_mid",      Config.DEFAULT_DTS_MID),      0, 8) > 0
-                       || clamp(mConfig.get("tone_treble",  Config.DEFAULT_TONE_TREBLE), -6, 6) != 0;
+                       || clamp(mConfig.get("tone_treble",  Config.DEFAULT_TONE_TREBLE), -6, 6) != 0
+                       || clamp(mConfig.get("treble_high",  Config.DEFAULT_TREBLE_HIGH),  0, 8) > 0;
         int want = shaping ? 6 : 4;
         boolean wantMbc = clamp(mConfig.get("dts_low", Config.DEFAULT_DTS_LOW), 0, 10) > 0;
         for (int attempt = 0; attempt < 2; attempt++) {
@@ -534,9 +541,14 @@ public class BassService extends Service {
              * 6-20 kHz gets the full offset, 2-6 kHz half of it. */
             float tt = clamp(mConfig.get("tone_treble", Config.DEFAULT_TONE_TREBLE), -6, 6);
             if (tt > 0f) tt *= (1f - t);
-            dp.setPreEqBandAllChannelsTo(4, new DynamicsProcessing.EqBand(true, cut[4], lift - v + tt * 0.5f));
+            /* Treble high: extra cut that grows from nothing at the knee to treble_high dB at
+             * maximum volume. Highs sound harsh and tinny when loud (and small speakers distort
+             * there), so they are pulled back as the volume rises. 6-20 kHz gets the full cut,
+             * 2-6 kHz half of it. */
+            float th = clamp(mConfig.get("treble_high", Config.DEFAULT_TREBLE_HIGH), 0, 8) * t;
+            dp.setPreEqBandAllChannelsTo(4, new DynamicsProcessing.EqBand(true, cut[4], lift - v + tt * 0.5f - th * 0.5f));
             float tc = clamp(mConfig.get("treble_cut", Config.DEFAULT_TREBLE_CUT), 0, 8);
-            dp.setPreEqBandAllChannelsTo(5, new DynamicsProcessing.EqBand(true, cut[5], -tc + tt));
+            dp.setPreEqBandAllChannelsTo(5, new DynamicsProcessing.EqBand(true, cut[5], -tc + tt - th));
         }
         dp.setLimiterAllChannelsTo(buildLimiter(t));
     }
