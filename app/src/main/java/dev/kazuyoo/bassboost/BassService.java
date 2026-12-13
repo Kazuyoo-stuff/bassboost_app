@@ -87,6 +87,9 @@ public class BassService extends Service {
      */
     /* The knee is configurable (SET_KNEE, percent of the music volume); see knee(). */
 
+    /* Music volume (0..1) from which the high-volume protection is fully active. */
+    private static final float FULL = 0.8f;
+
     /*
      * Presets: one command (SET_PRESET) sets everything. Individual commands still work
      * afterwards and override single values. All presets 1-3 are tuned for the built-in
@@ -100,7 +103,15 @@ public class BassService extends Service {
      *                10K -4: a bass guard keeps the bass from clipping after the vendor EQ
      *                adds its gain, and the mids it cuts are partly given back
      */
-    private static final int PRESET_DEFAULT = 2;
+    private static final int PRESET_DEFAULT = 4;
+
+    /*
+     * Bump this number whenever the preset values change. On the next start after an update the
+     * default preset is written once, so a new build takes effect without sending any command.
+     * Settings changed with individual commands are replaced by that one-time write; change them
+     * again afterwards if wanted.
+     */
+    private static final int PRESET_REV = 3;
 
     private static final String[] PRESET_KEYS = {
         "bass_enabled", "loudness_enabled", "loudness_target", "dp_enabled",
@@ -115,7 +126,7 @@ public class BassService extends Service {
         /* 1 soft     */ { 0, 1, 150, 1,   8,  0, 50, 200,  1, 40, 3, 3, 200, 1, 2, 1,  0, 0,  0, 0,  0, 0 },
         /* 2 balanced */ { 0, 1, 150, 1,  11,  0, 60, 200,  1, 40, 3, 4, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0 },
         /* 3 heavy    */ { 0, 1, 150, 1,  13, 10, 65, 200,  1, 45, 4, 5, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0 },
-        /* 4 dts      */ { 0, 1, 150, 1,  11,  0, 50, 200,  1, 40, 3, 4, 250, 0, 1, 1,  5, 5,  0, 0,  3, 3 },
+        /* 4 dts      */ { 0, 1, 300, 1,  13,  0, 60, 200,  1, 40, 3, 6, 600, 0, 1, 1,  5, 5,  0, 0,  2, 6 },
     };
     private static final long  POLL_MS = 500;
 
@@ -210,7 +221,10 @@ public class BassService extends Service {
         mConfig = new Config(this);
         mAudio  = getSystemService(AudioManager.class);
         mExternalOut = externalOutputConnected();
-        if (mConfig.isFreshInstall()) storePreset(PRESET_DEFAULT); /* good sound with zero commands */
+        if (mConfig.isFreshInstall() || mConfig.get("preset_rev", 0) != PRESET_REV) {
+            storePreset(PRESET_DEFAULT);            /* good sound with zero commands */
+            mConfig.set("preset_rev", PRESET_REV);
+        }
         startFg();
         syncAll();
 
@@ -612,10 +626,16 @@ public class BassService extends Service {
         return clamp(mConfig.get("knee", Config.DEFAULT_KNEE), 20, 90) / 100f;
     }
 
-    /** 0 up to the knee, rising linearly to 1 at maximum volume. 0 when adaptive is off (r < 0). */
+    /**
+     * 0 up to the knee, rising linearly to 1 at FULL (80% volume), 1 above. 0 when adaptive is
+     * off (r < 0). Stutter and harsh highs start well before maximum volume, so the protection
+     * (less bass drive, no loudness gain, softer limiter, treble cut) is fully on from 80%.
+     */
     private float tailFactor(float r) {
         float k = knee();
-        return r <= k ? 0f : (r - k) / (1f - k);
+        if (r <= k) return 0f;
+        float full = Math.max(FULL, k + 0.05f);
+        return Math.min(1f, (r - k) / (full - k));
     }
 
     /** 1 at minimum volume, fading to 0 at the knee. 0 when adaptive is off (r < 0). */
