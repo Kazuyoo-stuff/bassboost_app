@@ -111,7 +111,7 @@ public class BassService extends Service {
      * Settings changed with individual commands are replaced by that one-time write; change them
      * again afterwards if wanted.
      */
-    private static final int PRESET_REV = 4;
+    private static final int PRESET_REV = 5;
 
     private static final String[] PRESET_KEYS = {
         "bass_enabled", "loudness_enabled", "loudness_target", "dp_enabled",
@@ -126,7 +126,7 @@ public class BassService extends Service {
         /* 1 soft     */ { 0, 1, 150, 1,   8,  0, 50, 200,  1, 40, 3, 3, 200, 1, 2, 1,  0, 0,  0, 0,  0, 0 },
         /* 2 balanced */ { 0, 1, 150, 1,  11,  0, 60, 200,  1, 40, 3, 4, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0 },
         /* 3 heavy    */ { 0, 1, 150, 1,  13, 10, 65, 200,  1, 45, 4, 5, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0 },
-        /* 4 dts      */ { 0, 1, 500, 1,  13,  0, 60, 200,  1, 40, 4, 6, 800, 0, 2, 1,  5, 5,  0, 0,  2, 6 },
+        /* 4 dts      */ { 0, 1, 500, 1,  14, 10, 65, 200,  1, 45, 4, 7, 800, 0, 2, 1,  5, 5,  0, 0,  1, 6 },
     };
     private static final long  POLL_MS = 500;
 
@@ -668,7 +668,10 @@ public class BassService extends Service {
          * volume, so turning the bass up can never bring back stutter at high volume. */
         float tone = clamp(mConfig.get("tone_bass", Config.DEFAULT_TONE_BASS), -6, 6);
         g += tone * (1f - 0.6f * tailFactor(r));
-        g = Math.max(0f, Math.min(15f, g));
+        /* Total cap 18 dB. It was 15, which cut off the low-volume boost (dp_gain + bass_low) and
+         * made raising bass_low pointless. Headroom is plentiful at low volume, and the taper
+         * brings the gain down long before loud passages. */
+        g = Math.max(0f, Math.min(18f, g));
         return Math.round(g * 2f) / 2f; /* 0.5 dB steps */
     }
 
