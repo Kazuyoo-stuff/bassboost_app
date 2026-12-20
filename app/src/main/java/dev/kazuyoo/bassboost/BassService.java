@@ -72,6 +72,7 @@ public class BassService extends Service {
     public static final String ACTION_SET_MUD_CUT          = "dev.kazuyoo.bassboost.SET_MUD_CUT";
     public static final String ACTION_SET_TREBLE_HIGH     = "dev.kazuyoo.bassboost.SET_TREBLE_HIGH";
     public static final String ACTION_SET_DP_MODE          = "dev.kazuyoo.bassboost.SET_DP_MODE";
+    public static final String ACTION_SET_LOUDNESS_HIGH    = "dev.kazuyoo.bassboost.SET_LOUDNESS_HIGH";
     public static final String ACTION_SET_TONE_TREBLE      = "dev.kazuyoo.bassboost.SET_TONE_TREBLE";
     public static final String EXTRA_VALUE                 = "value";
 
@@ -111,22 +112,23 @@ public class BassService extends Service {
      * Settings changed with individual commands are replaced by that one-time write; change them
      * again afterwards if wanted.
      */
-    private static final int PRESET_REV = 7;
+    private static final int PRESET_REV = 8;
 
     private static final String[] PRESET_KEYS = {
         "bass_enabled", "loudness_enabled", "loudness_target", "dp_enabled",
         "dp_gain", "bass_depth", "bass_body", "limiter_release",
         "adaptive", "knee", "dp_gain_max", "bass_low",
         "loudness_low", "vocal_smooth", "treble_cut", "speaker_only",
-        "dts_low", "dts_mid", "tone_bass", "tone_treble", "mud_cut", "treble_high"
+        "dts_low", "dts_mid", "tone_bass", "tone_treble", "mud_cut", "treble_high",
+        "loudness_high"
     };
 
     private static final int[][] PRESETS = {
-        /* 0 off      */ { 0, 0, 150, 0,   8,  0, 60, 200,  0, 60, 3, 0,   0, 0, 0, 1,  0, 0,  0, 0,  0, 0 },
-        /* 1 soft     */ { 0, 1, 150, 1,   8,  0, 50, 200,  1, 40, 3, 3, 200, 1, 2, 1,  0, 0,  0, 0,  0, 0 },
-        /* 2 balanced */ { 0, 1, 150, 1,  11,  0, 60, 200,  1, 40, 3, 4, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0 },
-        /* 3 heavy    */ { 0, 1, 150, 1,  13, 10, 65, 200,  1, 45, 4, 5, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0 },
-        /* 4 dts      */ { 0, 1, 300, 1,  14,  0, 60, 200,  1, 40, 4, 6, 600, 0, 1, 1,  5, 5,  0, 0,  1, 6 },
+        /* 0 off      */ { 0, 0, 150, 0,   8,  0, 60, 200,  0, 60, 3, 0,   0, 0, 0, 1,  0, 0,  0, 0,  0, 0, 0 },
+        /* 1 soft     */ { 0, 1, 150, 1,   8,  0, 50, 200,  1, 40, 3, 3, 200, 1, 2, 1,  0, 0,  0, 0,  0, 0, 0 },
+        /* 2 balanced */ { 0, 1, 150, 1,  11,  0, 60, 200,  1, 40, 3, 4, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0, 0 },
+        /* 3 heavy    */ { 0, 1, 150, 1,  13, 10, 65, 200,  1, 45, 4, 5, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0, 0 },
+        /* 4 dts      */ { 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 0, 1, 1,  5, 5,  0, 0,  2, 8, 100 },
     };
     private static final long  POLL_MS = 500;
 
@@ -313,6 +315,10 @@ public class BassService extends Service {
             case ACTION_SET_LIMITER_RELEASE:
                 mConfig.set("limiter_release", clamp(value, 40, 400));
                 syncDp();
+                break;
+            case ACTION_SET_LOUDNESS_HIGH:
+                mConfig.set("loudness_high", clamp(value, 0, 500));
+                syncLoudness();
                 break;
             case ACTION_SET_DP_MODE:
                 mConfig.set("dp_mode", clamp(value, 0, 1));
@@ -574,7 +580,7 @@ public class BassService extends Service {
              * there), so they are pulled back as the volume rises. 6-20 kHz gets the full cut,
              * 2-6 kHz half of it. */
             float th = clamp(mConfig.get("treble_high", Config.DEFAULT_TREBLE_HIGH), 0, 8) * t;
-            dp.setPreEqBandAllChannelsTo(4, new DynamicsProcessing.EqBand(true, cut[4], lift - v + tt * 0.5f - th * 0.5f));
+            dp.setPreEqBandAllChannelsTo(4, new DynamicsProcessing.EqBand(true, cut[4], lift - v + tt * 0.5f - th * 0.7f));
             float tc = clamp(mConfig.get("treble_cut", Config.DEFAULT_TREBLE_CUT), 0, 8);
             dp.setPreEqBandAllChannelsTo(5, new DynamicsProcessing.EqBand(true, cut[5], -tc + tt - th));
         }
@@ -665,7 +671,12 @@ public class BassService extends Service {
     private int loudnessFor(float r) {
         int base  = clamp(mConfig.get("loudness_target", Config.DEFAULT_LOUDNESS_TARGET), 0, 2000);
         int extra = clamp(mConfig.get("loudness_low",    Config.DEFAULT_LOUDNESS_LOW),    0, 1000);
-        float mb = (base + extra * lowFactor(r)) * (1f - tailFactor(r));
+        float high = clamp(mConfig.get("loudness_high", Config.DEFAULT_LOUDNESS_HIGH), 0, 500);
+        float t = tailFactor(r);
+        /* From the knee the loudness fades towards `high` (0 by default) at 80% volume and up.
+         * A small floor keeps the sound as loud as the stock volume without the stutter that a
+         * large loudness gain brings. */
+        float mb = (base + extra * lowFactor(r)) * (1f - t) + high * t;
         return Math.round(mb / 10f) * 10; /* 10 mB steps */
     }
 

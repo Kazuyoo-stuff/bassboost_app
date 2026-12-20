@@ -73,6 +73,9 @@ public class Config extends SQLiteOpenHelper {
     /* New in v1.2.9. Default = the filter used so far. Not part of any preset. */
     public static final int DEFAULT_DP_MODE          = 0;    /* 0 = frequency resolution, 1 = time resolution */
 
+    /* New in v1.3.6. Default = off (loudness fades to 0 at maximum volume, as before). */
+    public static final int DEFAULT_LOUDNESS_HIGH    = 0;    /* mB of loudness kept at maximum volume (0-500) */
+
     private boolean mFresh = false; /* true when the database was created by this run */
 
     private final Map<String, Integer> mCache = new ConcurrentHashMap<>();
@@ -116,6 +119,7 @@ public class Config extends SQLiteOpenHelper {
         insert(db, "mud_cut",          DEFAULT_MUD_CUT);
         insert(db, "treble_high",      DEFAULT_TREBLE_HIGH);
         insert(db, "dp_mode",          DEFAULT_DP_MODE);
+        insert(db, "loudness_high",    DEFAULT_LOUDNESS_HIGH);
     }
 
     @Override
