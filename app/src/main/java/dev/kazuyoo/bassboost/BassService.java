@@ -111,7 +111,7 @@ public class BassService extends Service {
      * Settings changed with individual commands are replaced by that one-time write; change them
      * again afterwards if wanted.
      */
-    private static final int PRESET_REV = 5;
+    private static final int PRESET_REV = 7;
 
     private static final String[] PRESET_KEYS = {
         "bass_enabled", "loudness_enabled", "loudness_target", "dp_enabled",
@@ -126,7 +126,7 @@ public class BassService extends Service {
         /* 1 soft     */ { 0, 1, 150, 1,   8,  0, 50, 200,  1, 40, 3, 3, 200, 1, 2, 1,  0, 0,  0, 0,  0, 0 },
         /* 2 balanced */ { 0, 1, 150, 1,  11,  0, 60, 200,  1, 40, 3, 4, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0 },
         /* 3 heavy    */ { 0, 1, 150, 1,  13, 10, 65, 200,  1, 45, 4, 5, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0 },
-        /* 4 dts      */ { 0, 1, 500, 1,  14, 10, 65, 200,  1, 45, 4, 7, 800, 0, 2, 1,  5, 5,  0, 0,  1, 6 },
+        /* 4 dts      */ { 0, 1, 300, 1,  14,  0, 60, 200,  1, 40, 4, 6, 600, 0, 1, 1,  5, 5,  0, 0,  1, 6 },
     };
     private static final long  POLL_MS = 500;
 
@@ -574,19 +574,9 @@ public class BassService extends Service {
              * there), so they are pulled back as the volume rises. 6-20 kHz gets the full cut,
              * 2-6 kHz half of it. */
             float th = clamp(mConfig.get("treble_high", Config.DEFAULT_TREBLE_HIGH), 0, 8) * t;
-            /* Loudness gain lifts the highs together with everything else, which is what makes
-             * hi-hats and "s" sounds harsh ("cess cess"). Give 30% of it back at 6-20 kHz and
-             * 15% at 2-6 kHz. Only in adaptive mode, where the loudness gain is large at low and
-             * medium volume. */
-            float leDb = (r >= 0f && mConfig.get("loudness_enabled", Config.DEFAULT_LOUDNESS_ENABLED) == 1)
-                       ? loudnessFor(r) / 100f : 0f;
-            float comp = 0.3f * leDb;
-            /* The mid lift stops at half strength above 2 kHz: the vendor EQ already cuts there,
-             * but a full lift also raises the 4-6 kHz sibilance region. */
-            dp.setPreEqBandAllChannelsTo(4, new DynamicsProcessing.EqBand(true, cut[4],
-                lift * 0.5f - v + tt * 0.5f - th * 0.5f - comp * 0.5f));
+            dp.setPreEqBandAllChannelsTo(4, new DynamicsProcessing.EqBand(true, cut[4], lift - v + tt * 0.5f - th * 0.5f));
             float tc = clamp(mConfig.get("treble_cut", Config.DEFAULT_TREBLE_CUT), 0, 8);
-            dp.setPreEqBandAllChannelsTo(5, new DynamicsProcessing.EqBand(true, cut[5], -tc + tt - th - comp));
+            dp.setPreEqBandAllChannelsTo(5, new DynamicsProcessing.EqBand(true, cut[5], -tc + tt - th));
         }
         dp.setLimiterAllChannelsTo(buildLimiter(t));
     }
@@ -668,10 +658,7 @@ public class BassService extends Service {
          * volume, so turning the bass up can never bring back stutter at high volume. */
         float tone = clamp(mConfig.get("tone_bass", Config.DEFAULT_TONE_BASS), -6, 6);
         g += tone * (1f - 0.6f * tailFactor(r));
-        /* Total cap 18 dB. It was 15, which cut off the low-volume boost (dp_gain + bass_low) and
-         * made raising bass_low pointless. Headroom is plentiful at low volume, and the taper
-         * brings the gain down long before loud passages. */
-        g = Math.max(0f, Math.min(18f, g));
+        g = Math.max(0f, Math.min(15f, g));
         return Math.round(g * 2f) / 2f; /* 0.5 dB steps */
     }
 
