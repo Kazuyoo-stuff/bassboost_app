@@ -73,6 +73,7 @@ public class BassService extends Service {
     public static final String ACTION_SET_TREBLE_HIGH     = "dev.kazuyoo.bassboost.SET_TREBLE_HIGH";
     public static final String ACTION_SET_DP_MODE          = "dev.kazuyoo.bassboost.SET_DP_MODE";
     public static final String ACTION_SET_LOUDNESS_HIGH    = "dev.kazuyoo.bassboost.SET_LOUDNESS_HIGH";
+    public static final String ACTION_SET_VOCAL_BODY       = "dev.kazuyoo.bassboost.SET_VOCAL_BODY";
     public static final String ACTION_SET_TONE_TREBLE      = "dev.kazuyoo.bassboost.SET_TONE_TREBLE";
     public static final String EXTRA_VALUE                 = "value";
 
@@ -100,6 +101,10 @@ public class BassService extends Service {
      *   1  soft      light boost, safest
      *   2  balanced  strong, punchy bass that stays clean and tight at high volume
      *   3  heavy     more bass; may stutter on weaker speakers at high volume
+     *   5  vokal     4, but the mid lift sits at 300-2000 Hz only (fuller vocals, calmer 2-6 kHz)
+     *   6  bass      4 without the bass guard (shows whether the guard holds the bass back;
+     *                use at low and medium volume only, it can stutter when loud)
+     *   7  vokal+bass  5 and 6 together
      *   4  dts       balanced, tuned for a vendor EQ of 100 Hz +5, 300 Hz +5, 1K -5, 3K -5,
      *                10K -4: a bass guard keeps the bass from clipping after the vendor EQ
      *                adds its gain, and the mids it cuts are partly given back
@@ -112,7 +117,7 @@ public class BassService extends Service {
      * Settings changed with individual commands are replaced by that one-time write; change them
      * again afterwards if wanted.
      */
-    private static final int PRESET_REV = 8;
+    private static final int PRESET_REV = 9;
 
     private static final String[] PRESET_KEYS = {
         "bass_enabled", "loudness_enabled", "loudness_target", "dp_enabled",
@@ -120,15 +125,18 @@ public class BassService extends Service {
         "adaptive", "knee", "dp_gain_max", "bass_low",
         "loudness_low", "vocal_smooth", "treble_cut", "speaker_only",
         "dts_low", "dts_mid", "tone_bass", "tone_treble", "mud_cut", "treble_high",
-        "loudness_high"
+        "loudness_high", "vocal_body"
     };
 
     private static final int[][] PRESETS = {
-        /* 0 off      */ { 0, 0, 150, 0,   8,  0, 60, 200,  0, 60, 3, 0,   0, 0, 0, 1,  0, 0,  0, 0,  0, 0, 0 },
-        /* 1 soft     */ { 0, 1, 150, 1,   8,  0, 50, 200,  1, 40, 3, 3, 200, 1, 2, 1,  0, 0,  0, 0,  0, 0, 0 },
-        /* 2 balanced */ { 0, 1, 150, 1,  11,  0, 60, 200,  1, 40, 3, 4, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0, 0 },
-        /* 3 heavy    */ { 0, 1, 150, 1,  13, 10, 65, 200,  1, 45, 4, 5, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0, 0 },
-        /* 4 dts      */ { 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 0, 1, 1,  5, 5,  0, 0,  2, 8, 100 },
+        /* 0 off      */ { 0, 0, 150, 0,   8,  0, 60, 200,  0, 60, 3, 0,   0, 0, 0, 1,  0, 0,  0, 0,  0, 0, 0, 0 },
+        /* 1 soft     */ { 0, 1, 150, 1,   8,  0, 50, 200,  1, 40, 3, 3, 200, 1, 2, 1,  0, 0,  0, 0,  0, 0, 0, 0 },
+        /* 2 balanced */ { 0, 1, 150, 1,  11,  0, 60, 200,  1, 40, 3, 4, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0, 0, 0 },
+        /* 3 heavy    */ { 0, 1, 150, 1,  13, 10, 65, 200,  1, 45, 4, 5, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0, 0, 0 },
+        /* 4 dts      */ { 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 0, 1, 1,  5, 5,  0, 0,  2, 8, 100, 0 },
+        /* 5 vokal    */ { 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 1, 1, 1,  5, 0,  0, 0,  2, 8, 100, 4 },
+        /* 6 bass     */ { 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 0, 1, 1,  0, 5,  0, 0,  2, 8, 100, 0 },
+        /* 7 vokal+bass*/{ 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 1, 1, 1,  0, 0,  0, 0,  2, 8, 100, 4 },
     };
     private static final long  POLL_MS = 500;
 
@@ -316,6 +324,10 @@ public class BassService extends Service {
                 mConfig.set("limiter_release", clamp(value, 40, 400));
                 syncDp();
                 break;
+            case ACTION_SET_VOCAL_BODY:
+                mConfig.set("vocal_body", clamp(value, 0, 6));
+                syncDp();
+                break;
             case ACTION_SET_LOUDNESS_HIGH:
                 mConfig.set("loudness_high", clamp(value, 0, 500));
                 syncLoudness();
@@ -438,7 +450,8 @@ public class BassService extends Service {
                        || clamp(mConfig.get("treble_cut",   Config.DEFAULT_TREBLE_CUT),   0, 8) > 0
                        || clamp(mConfig.get("dts_mid",      Config.DEFAULT_DTS_MID),      0, 8) > 0
                        || clamp(mConfig.get("tone_treble",  Config.DEFAULT_TONE_TREBLE), -6, 6) != 0
-                       || clamp(mConfig.get("treble_high",  Config.DEFAULT_TREBLE_HIGH),  0, 8) > 0;
+                       || clamp(mConfig.get("treble_high",  Config.DEFAULT_TREBLE_HIGH),  0, 8) > 0
+                       || clamp(mConfig.get("vocal_body",   Config.DEFAULT_VOCAL_BODY),   0, 6) > 0;
         int want = shaping ? 6 : 4;
         boolean wantMbc = clamp(mConfig.get("dts_low", Config.DEFAULT_DTS_LOW), 0, 10) > 0;
         int wantMode = clamp(mConfig.get("dp_mode", Config.DEFAULT_DP_MODE), 0, 1);
@@ -569,7 +582,8 @@ public class BassService extends Service {
             float v = clamp(mConfig.get("vocal_smooth", Config.DEFAULT_VOCAL_SMOOTH), 0, 6);
             /* give back half of what the vendor EQ cuts at 1-3 kHz, so vocals do not sink */
             float lift = clamp(mConfig.get("dts_mid", Config.DEFAULT_DTS_MID), 0, 8) * 0.5f;
-            dp.setPreEqBandAllChannelsTo(3, new DynamicsProcessing.EqBand(true, cut[3], lift));
+            float vb = clamp(mConfig.get("vocal_body", Config.DEFAULT_VOCAL_BODY), 0, 6);
+            dp.setPreEqBandAllChannelsTo(3, new DynamicsProcessing.EqBand(true, cut[3], lift + vb));
             /* Treble tone: a boost applies in full up to the knee and fades to nothing at maximum
              * volume (highs get harsh when loud); a cut stays in force at every volume.
              * 6-20 kHz gets the full offset, 2-6 kHz half of it. */
