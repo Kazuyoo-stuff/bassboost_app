@@ -74,6 +74,7 @@ public class BassService extends Service {
     public static final String ACTION_SET_DP_MODE          = "dev.kazuyoo.bassboost.SET_DP_MODE";
     public static final String ACTION_SET_LOUDNESS_HIGH    = "dev.kazuyoo.bassboost.SET_LOUDNESS_HIGH";
     public static final String ACTION_SET_VOCAL_BODY       = "dev.kazuyoo.bassboost.SET_VOCAL_BODY";
+    public static final String ACTION_SET_HIGH_BODY        = "dev.kazuyoo.bassboost.SET_HIGH_BODY";
     public static final String ACTION_SET_TONE_TREBLE      = "dev.kazuyoo.bassboost.SET_TONE_TREBLE";
     public static final String EXTRA_VALUE                 = "value";
 
@@ -117,7 +118,7 @@ public class BassService extends Service {
      * Settings changed with individual commands are replaced by that one-time write; change them
      * again afterwards if wanted.
      */
-    private static final int PRESET_REV = 9;
+    private static final int PRESET_REV = 10;
 
     private static final String[] PRESET_KEYS = {
         "bass_enabled", "loudness_enabled", "loudness_target", "dp_enabled",
@@ -125,18 +126,18 @@ public class BassService extends Service {
         "adaptive", "knee", "dp_gain_max", "bass_low",
         "loudness_low", "vocal_smooth", "treble_cut", "speaker_only",
         "dts_low", "dts_mid", "tone_bass", "tone_treble", "mud_cut", "treble_high",
-        "loudness_high", "vocal_body"
+        "loudness_high", "vocal_body", "high_body"
     };
 
     private static final int[][] PRESETS = {
-        /* 0 off      */ { 0, 0, 150, 0,   8,  0, 60, 200,  0, 60, 3, 0,   0, 0, 0, 1,  0, 0,  0, 0,  0, 0, 0, 0 },
-        /* 1 soft     */ { 0, 1, 150, 1,   8,  0, 50, 200,  1, 40, 3, 3, 200, 1, 2, 1,  0, 0,  0, 0,  0, 0, 0, 0 },
-        /* 2 balanced */ { 0, 1, 150, 1,  11,  0, 60, 200,  1, 40, 3, 4, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0, 0, 0 },
-        /* 3 heavy    */ { 0, 1, 150, 1,  13, 10, 65, 200,  1, 45, 4, 5, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0, 0, 0 },
-        /* 4 dts      */ { 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 0, 1, 1,  5, 5,  0, 0,  2, 8, 100, 0 },
-        /* 5 vokal    */ { 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 1, 1, 1,  5, 0,  0, 0,  2, 8, 100, 4 },
-        /* 6 bass     */ { 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 0, 1, 1,  0, 5,  0, 0,  2, 8, 100, 0 },
-        /* 7 vokal+bass*/{ 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 1, 1, 1,  0, 0,  0, 0,  2, 8, 100, 4 },
+        /* 0 off      */ { 0, 0, 150, 0,   8,  0, 60, 200,  0, 60, 3, 0,   0, 0, 0, 1,  0, 0,  0, 0,  0, 0, 0, 0, 0 },
+        /* 1 soft     */ { 0, 1, 150, 1,   8,  0, 50, 200,  1, 40, 3, 3, 200, 1, 2, 1,  0, 0,  0, 0,  0, 0, 0, 0, 0 },
+        /* 2 balanced */ { 0, 1, 150, 1,  11,  0, 60, 200,  1, 40, 3, 4, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0, 0, 0, 0 },
+        /* 3 heavy    */ { 0, 1, 150, 1,  13, 10, 65, 200,  1, 45, 4, 5, 250, 2, 3, 1,  0, 0,  0, 0,  0, 0, 0, 0, 0 },
+        /* 4 dts      */ { 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 0, 1, 1,  5, 5,  0, 0,  2, 9, 100, 0, 6 },
+        /* 5 vokal    */ { 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 1, 1, 1,  5, 0,  0, 0,  2, 9, 100, 4, 6 },
+        /* 6 bass     */ { 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 0, 1, 1,  0, 5,  0, 0,  2, 9, 100, 0, 6 },
+        /* 7 vokal+bass*/{ 0, 1, 340, 1,  14,  0, 60, 200,  1, 40, 3, 6, 650, 1, 1, 1,  0, 0,  0, 0,  2, 9, 100, 4, 6 },
     };
     private static final long  POLL_MS = 500;
 
@@ -144,7 +145,7 @@ public class BassService extends Service {
      * 4 bands: 0-60 | 60-150 | 150-300 | 300+
      * 6 bands: 0-60 | 60-150 | 150-300 | 300-2000 | 2000-6000 | 6000+  (vocal_smooth on) */
     private static final float[] CUT4 = { 60f, 150f, 300f, 20000f };
-    private static final float[] CUT6 = { 60f, 150f, 300f, 2000f, 6000f, 20000f };
+    private static final float[] CUT6 = { 60f, 150f, 300f, 2000f, 5000f, 20000f };
 
     private BassBoost          mBass;
     private LoudnessEnhancer   mLoudness;
@@ -324,6 +325,10 @@ public class BassService extends Service {
                 mConfig.set("limiter_release", clamp(value, 40, 400));
                 syncDp();
                 break;
+            case ACTION_SET_HIGH_BODY:
+                mConfig.set("high_body", clamp(value, 0, 10));
+                syncDp();
+                break;
             case ACTION_SET_VOCAL_BODY:
                 mConfig.set("vocal_body", clamp(value, 0, 6));
                 syncDp();
@@ -338,7 +343,7 @@ public class BassService extends Service {
                 syncDp();
                 break;
             case ACTION_SET_TREBLE_HIGH:
-                mConfig.set("treble_high", clamp(value, 0, 8));
+                mConfig.set("treble_high", clamp(value, 0, 12));
                 syncDp();
                 break;
             case ACTION_SET_MUD_CUT:
@@ -450,7 +455,7 @@ public class BassService extends Service {
                        || clamp(mConfig.get("treble_cut",   Config.DEFAULT_TREBLE_CUT),   0, 8) > 0
                        || clamp(mConfig.get("dts_mid",      Config.DEFAULT_DTS_MID),      0, 8) > 0
                        || clamp(mConfig.get("tone_treble",  Config.DEFAULT_TONE_TREBLE), -6, 6) != 0
-                       || clamp(mConfig.get("treble_high",  Config.DEFAULT_TREBLE_HIGH),  0, 8) > 0
+                       || clamp(mConfig.get("treble_high",  Config.DEFAULT_TREBLE_HIGH),  0, 12) > 0
                        || clamp(mConfig.get("vocal_body",   Config.DEFAULT_VOCAL_BODY),   0, 6) > 0;
         int want = shaping ? 6 : 4;
         boolean wantMbc = clamp(mConfig.get("dts_low", Config.DEFAULT_DTS_LOW), 0, 10) > 0;
@@ -564,7 +569,7 @@ public class BassService extends Service {
      * Stage parameters can be changed while the effect runs, so only the bands that move
      * are touched instead of rebuilding the effect.
      *   0-60 Hz: bass_depth % of the gain | 60-150 Hz: full gain | 150-300 Hz: bass_body %
-     *   2-6 kHz: -vocal_smooth | 6-20 kHz: -treble_cut (both 6-band mode only)
+     *   2-5 kHz: -vocal_smooth | 6-20 kHz: -treble_cut (both 6-band mode only)
      */
     private void applyDp(DynamicsProcessing dp, float r) {
         float t = tailFactor(r);
@@ -577,7 +582,15 @@ public class BassService extends Service {
         /* Mud cut: pulls 150-300 Hz down below the punch region. A boomy, "mendem" sound comes
          * from too much energy here, which stacks with the vendor EQ boost at 300 Hz. */
         float mud = clamp(mConfig.get("mud_cut", Config.DEFAULT_MUD_CUT), 0, 8);
-        dp.setPreEqBandAllChannelsTo(2, new DynamicsProcessing.EqBand(true, cut[2], g * body - mud));
+        float bodyGain = g * body - mud;
+        /* High body: bass that is felt without stutter. Speaker excursion for the same loudness
+         * grows steeply towards the lowest frequencies, and that is what trips the speaker
+         * protection. So as the volume rises the 60-150 Hz gain is pulled back (dp_gain_max)
+         * while 150-300 Hz slides to its own target (high_body), which gives the punch with
+         * far less cone movement. */
+        float hb = clamp(mConfig.get("high_body", Config.DEFAULT_HIGH_BODY), 0, 10);
+        if (hb > 0f) bodyGain = bodyGain * (1f - t) + (hb - mud) * t;
+        dp.setPreEqBandAllChannelsTo(2, new DynamicsProcessing.EqBand(true, cut[2], bodyGain));
         if (mDpBands == 6) {
             float v = clamp(mConfig.get("vocal_smooth", Config.DEFAULT_VOCAL_SMOOTH), 0, 6);
             /* give back half of what the vendor EQ cuts at 1-3 kHz, so vocals do not sink */
@@ -593,7 +606,7 @@ public class BassService extends Service {
              * maximum volume. Highs sound harsh and tinny when loud (and small speakers distort
              * there), so they are pulled back as the volume rises. 6-20 kHz gets the full cut,
              * 2-6 kHz half of it. */
-            float th = clamp(mConfig.get("treble_high", Config.DEFAULT_TREBLE_HIGH), 0, 8) * t;
+            float th = clamp(mConfig.get("treble_high", Config.DEFAULT_TREBLE_HIGH), 0, 12) * t;
             dp.setPreEqBandAllChannelsTo(4, new DynamicsProcessing.EqBand(true, cut[4], lift - v + tt * 0.5f - th * 0.7f));
             float tc = clamp(mConfig.get("treble_cut", Config.DEFAULT_TREBLE_CUT), 0, 8);
             dp.setPreEqBandAllChannelsTo(5, new DynamicsProcessing.EqBand(true, cut[5], -tc + tt - th));

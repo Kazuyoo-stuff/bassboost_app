@@ -79,6 +79,9 @@ public class Config extends SQLiteOpenHelper {
     /* New in v1.3.7. Default = off. */
     public static final int DEFAULT_VOCAL_BODY       = 0;    /* dB lift at 300-2000 Hz only (0-6): fuller vocals */
 
+    /* New in v1.3.8. Default = off. */
+    public static final int DEFAULT_HIGH_BODY        = 0;    /* dB at 150-300 Hz at maximum volume (0-10) */
+
     private boolean mFresh = false; /* true when the database was created by this run */
 
     private final Map<String, Integer> mCache = new ConcurrentHashMap<>();
@@ -124,6 +127,7 @@ public class Config extends SQLiteOpenHelper {
         insert(db, "dp_mode",          DEFAULT_DP_MODE);
         insert(db, "loudness_high",    DEFAULT_LOUDNESS_HIGH);
         insert(db, "vocal_body",       DEFAULT_VOCAL_BODY);
+        insert(db, "high_body",        DEFAULT_HIGH_BODY);
     }
 
     @Override
